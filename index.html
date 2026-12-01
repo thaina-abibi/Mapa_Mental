@@ -2089,6 +2089,7 @@ function cvLinha(ctx, y, h, o = {}) {
 }
 function desenharPip(ctx) {
   const H = hoje(), a = new Date(), nowHM = `${pad(a.getHours())}:${pad(a.getMinutes())}`, W = PIP_W;
+  const alvo = alvoPip();
   const itens = itensDoDia(H);
   ctx.fillStyle = '#11121B'; ctx.fillRect(0, 0, W, 4000);
   let y = 12;
@@ -2128,8 +2129,8 @@ function desenharPip(ctx) {
           cvTxt(ctx, 'agora', 12, y + 10, { s: 11, w: 700, c: '#B9D6E4' });
           ctx.fillStyle = '#6FA3BE'; ctx.fillRect(48, y + 6, W - 60, 1.5); y += 18; linha = true;
         }
-        const feito = it.status === 'feito', destaque = it === prox;
-        cvLinha(ctx, y, 36, { alpha: feito ? 0.45 : 1, fill: destaque ? 'rgba(62,121,150,.35)' : '#1A1B29', stroke: destaque ? '#6FA3BE' : '#2d3150' });
+        const feito = it.status === 'feito', destaque = it === prox, eAlvo = it.id === alvo;
+        cvLinha(ctx, y, 36, { alpha: feito ? 0.45 : 1, fill: destaque || eAlvo ? 'rgba(62,121,150,.35)' : '#1A1B29', stroke: eAlvo ? '#ffffff' : destaque ? '#6FA3BE' : '#2d3150' });
         ctx.save(); if (feito) ctx.globalAlpha = 0.45;
         cvTxt(ctx, it.t.horario || '—', 24, y + 23, { s: 14, w: 700, c: '#B9D6E4', f: 'num' });
         const tw = cvTxt(ctx, it.t.titulo, 76, y + 23, { s: 14, w: 600, c: '#fff', max: W - 100 });
@@ -2149,7 +2150,7 @@ function desenharPip(ctx) {
       if (!lista.length) y = cvVazio(ctx, y);
       lista.forEach((it, k) => {
         const n = prioNum(it.t), h = k === 0 ? 46 : 36, top = k === 0;
-        cvLinha(ctx, y, h, { fill: top ? 'rgba(62,121,150,.3)' : '#1A1B29', stroke: top ? '#4f8aa6' : '#2d3150', faixa: corPrio(n) });
+        cvLinha(ctx, y, h, { fill: top ? 'rgba(62,121,150,.3)' : '#1A1B29', stroke: it.id === alvo ? '#ffffff' : top ? '#4f8aa6' : '#2d3150', faixa: corPrio(n) });
         cvTxt(ctx, it.t.titulo + (it.t.tipo === 'complexa' ? ` · ${progressoDe(it.t, H)}%` : ''), 24, y + h / 2 + 5, { s: top ? 15 : 14, w: 600, c: '#fff', max: W - 110 });
         cvGauge(ctx, W - (top ? 74 : 62), y + h / 2 + 6, top ? 11 : 9, top ? 4 : 3.4, n);
         cvTxt(ctx, n, W - 22, y + h / 2 + 5, { s: 12, w: 700, c: corPrio(n), a: 'right', f: 'num' });
@@ -2163,7 +2164,7 @@ function desenharPip(ctx) {
         .sort((a, b) => (prioNum(b.t) ?? -1) - (prioNum(a.t) ?? -1));
       if (!lista.length) y = cvVazio(ctx, y);
       for (const it of lista) {
-        cvLinha(ctx, y, 36, { faixa: corPrio(prioNum(it.t) ?? 0) });
+        cvLinha(ctx, y, 36, { faixa: corPrio(prioNum(it.t) ?? 0), stroke: it.id === alvo ? '#ffffff' : undefined });
         cvTxt(ctx, it.t.titulo, 24, y + 23, { s: 14, w: 600, c: '#fff', max: W - 120 });
         cvTxt(ctx, `${progressoDe(it.t, H)}% · dia ${it.diaN}`, W - 24, y + 23, { s: 12, c: it.status === 'parcial' ? '#B9D6E4' : '#9496B0', a: 'right' });
         y += 42;
@@ -2195,22 +2196,13 @@ function pipVideoAberta() { return !!(document.pictureInPictureElement && docume
 function pipDocAberta() { return !!(S.pipDoc && !S.pipDoc.closed); }
 function pipAberta() { return pipVideoAberta() || pipDocAberta(); }
 // Com "marcar como feito" ou "adicionar", a janela precisa aceitar cliques (aí o navegador mostra a barra em cima)
-const pipInterativa = () => !!(S.pipCfg.interativo || S.pipCfg.adicionar);
+const pipInterativa = () => false;   // a janela é sempre a sem barra
 
 async function abrirFlutuante() {
   try { document.fonts && document.fonts.load('700 30px "Space Grotesk"'); } catch {}
   desenharCanvas();
-  const querDoc = pipInterativa();
-  if (querDoc && pipDocAberta()) { renderDocPip(); try { S.pipDoc.focus(); } catch {} return; }
-  if (!querDoc && pipVideoAberta()) return;
-  // troca de modo: fecha a janela do outro modo
-  if (querDoc && pipVideoAberta()) {
-    try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); } catch {}
-    if (S.pipWin && !S.pipWin.closed) S.pipWin.close();
-    pararVideo();
-  }
-  if (!querDoc && pipDocAberta()) { S.pipDoc.close(); S.pipDoc = null; }
-  if (querDoc) return abrirDocPip();
+  if (pipDocAberta()) { S.pipDoc.close(); S.pipDoc = null; }
+  if (pipVideoAberta()) { configurarControles(); return; }
 
   const suportaVideoPip = document.pictureInPictureEnabled && 'requestPictureInPicture' in HTMLVideoElement.prototype && 'captureStream' in HTMLCanvasElement.prototype;
   if (suportaVideoPip) {
@@ -2223,12 +2215,24 @@ async function abrirFlutuante() {
       v.addEventListener('leavepictureinpicture', pararVideo);
       S.pipVideo = v;
     }
-    if (!S.pipStream) { S.pipStream = S.pipCanvas.captureStream(); v.srcObject = S.pipStream; }
+    if (!S.pipStream) {
+      S.pipStream = S.pipCanvas.captureStream();
+      try {   // faixa de áudio em silêncio: faz o Chrome mostrar os botões ⏮ ⏭ na janela
+        const ac = S.pipAudio || (S.pipAudio = new (window.AudioContext || window.webkitAudioContext)());
+        ac.resume && ac.resume();
+        const osc = ac.createOscillator(), g = ac.createGain(), dst = ac.createMediaStreamDestination();
+        g.gain.value = 0; osc.connect(g); g.connect(dst); osc.start();
+        dst.stream.getAudioTracks().forEach(t => S.pipStream.addTrack(t));
+        v.muted = false;
+      } catch { v.muted = true; }
+      v.srcObject = S.pipStream;
+    }
     iniciarTicker();
     desenharCanvas();
     try {
       await v.play();
       await v.requestPictureInPicture();
+      configurarControles();
       if (S.view === 'mapa') render();
     } catch (e) { pararVideo(); toast('Não foi possível abrir a janela flutuante'); }
     return;
@@ -2394,6 +2398,43 @@ function adicionarDoFlutuante(titulo, hora, prio) {
   S.tarefas[nid] = nova; render();
   salvar(() => api(`tarefas/${nid}`, 'PUT', nova));
 }
+/* ---- marcar como feito na janela sem barra: botões ⏭ (concluir) e ⏮ (desfazer) do Chrome ---- */
+// item que o ⏭ conclui: o primeiro pendente, na ordem das partes montadas no Mapa
+function alvoPip() {
+  if (!S.pipCfg.interativo) return null;
+  const H = hoje(), itens = itensDoDia(H);
+  for (const b of S.pipCfg.blocos.filter(b => b.on)) {
+    let l = [];
+    if (b.id === 'agenda') l = itens.filter(i => (i.t.horario || i.t.reuniao) && (i.status === 'pendente' || i.status === 'parcial')).sort(cmpHora);
+    if (b.id === 'reunioes') l = itens.filter(i => i.t.reuniao && (i.status === 'pendente' || i.status === 'parcial')).sort(cmpHora);
+    if (b.id === 'tarefas') l = itens.filter(i => !i.t.horario && !i.t.reuniao && i.status === 'pendente').sort((x, y) => (prioNum(y.t) ?? -1) - (prioNum(x.t) ?? -1));
+    if (b.id === 'demandas') l = itens.filter(i => i.t.tipo === 'complexa' && i.status === 'pendente').sort((x, y) => (prioNum(y.t) ?? -1) - (prioNum(x.t) ?? -1));
+    if (l.length) return l[0].id;
+  }
+  return null;
+}
+function configurarControles() {
+  if (!('mediaSession' in navigator)) return;
+  const ms = navigator.mediaSession, on = !!S.pipCfg.interativo;
+  const set = (a, f) => { try { ms.setActionHandler(a, f); } catch {} };
+  try { ms.metadata = new MediaMetadata({ title: 'Mapa Mental' }); } catch {}
+  set('nexttrack', on ? pipConcluirAlvo : null);
+  set('previoustrack', on ? pipDesfazer : null);
+  set('play', () => S.pipVideo && S.pipVideo.play());
+  set('pause', () => S.pipVideo && S.pipVideo.play());   // nunca congela a janela
+}
+async function pipConcluirAlvo() {
+  const id = alvoPip(); if (!id) return;
+  (S.pipFeitos = S.pipFeitos || []).push(id);
+  if (S.dia !== hoje()) await irParaDia(hoje());
+  if (!estaFeito(id, hoje())) aplicarFeito(id);   // reunião: a pauta pode ser registrada depois no app
+}
+async function pipDesfazer() {
+  const id = (S.pipFeitos || []).pop(); if (!id || !S.tarefas[id]) return;
+  if (S.dia !== hoje()) await irParaDia(hoje());
+  if (estaFeito(id, hoje())) alternarFeito(id);
+}
+
 function tickDoc() {
   const pw = S.pipDoc; if (!pw || pw.closed) return;
   let zerou = false;
@@ -2429,7 +2470,7 @@ function atualizarFlutuante() { if (pipVideoAberta()) desenharCanvas(); if (pipD
 /* ---------- ABA MAPA: montar a janela ---------- */
 function renderMapa() {
   const c = S.pipCfg, aberta = pipAberta();
-  const OPC = [['interativo', 'Marcar como feito na janela'], ['ocultarFeitas', 'Sumir quando for feito'], ['adicionar', 'Adicionar tarefa pela janela']];
+  const OPC = [['interativo', 'Marcar como feito na janela'], ['ocultarFeitas', 'Sumir quando for feito']];
   $('#main').innerHTML = `
     <div class="daybar"><h2 class="day-title">Mapa</h2></div>
     <div class="map-wrap">
@@ -2454,6 +2495,7 @@ function renderMapa() {
   document.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => { const i = +b.dataset.dn; [c.blocos[i + 1], c.blocos[i]] = [c.blocos[i], c.blocos[i + 1]]; salvarCfg(); });
   if ($('#mbQtd')) $('#mbQtd').onchange = e => { c.qtd = +e.target.value; salvarCfg(); };
   $('#mbOk').onclick = () => { lsSet('mapaMental.pipCfg', S.pipCfg); abrirFlutuante(); };
+  if (pipVideoAberta()) configurarControles();
   desenharCanvas();
 }
 
