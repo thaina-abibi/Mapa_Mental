@@ -737,6 +737,8 @@ const ligadas = id => { const g = S.tarefas[id] && S.tarefas[id].grupo; return g
 const faixa = n => n == null ? 'meet' : n >= 70 ? 'alta' : n >= 40 ? 'media' : 'baixa';
 const FAIXAS = { alta: { n: '70–100', l: 3, c: 'var(--branco)' }, media: { n: '40–69', l: 2, c: 'var(--azul-claro)' }, baixa: { n: '0–39', l: 1, c: 'var(--muted)' } };
 const CATS = { agenda: 'Agenda', reuniao: 'Reunião', tarefa: 'Tarefa', demanda: 'Demanda' };
+// No Pessoal só existem Agenda e Tarefa
+const catsDoEspaco = () => S.espaco === 'pessoal' ? { agenda: CATS.agenda, tarefa: CATS.tarefa } : CATS;
 function catDe(t) { if (!t) return null; if (t.tipo === 'complexa') return 'demanda'; if (t.reuniao) return 'reuniao'; if (t.horario) return 'agenda'; return 'tarefa'; }
 const TIPOS = { diaria: 'Diária', unica: 'Única', complexa: 'Complexa', sugestiva: 'Sugestiva' };
 
@@ -1342,7 +1344,7 @@ function novaEntrada() {
   let W; const q = sel => W.querySelector(sel);
   const ic = { agenda: ICON.cal, reuniao: ICON.users, tarefa: ICON.task, demanda: ICON.layers };
   W = abrirModal(`<h2>Novo</h2>
-    <div class="cat-grid">${Object.entries(CATS).map(([k, n]) => `<button class="cat-btn" data-c="${k}">${ic[k]}<b>${n}</b></button>`).join('')}</div>`, 'Novo');
+    <div class="cat-grid">${Object.entries(catsDoEspaco()).map(([k, n]) => `<button class="cat-btn" data-c="${k}">${ic[k]}<b>${n}</b></button>`).join('')}</div>`, 'Novo');
   W.querySelectorAll('.cat-btn').forEach(b => b.onclick = () => { fecharModal(W); formTarefa(null, { cat: b.dataset.c }); });
 }
 
@@ -1390,7 +1392,9 @@ function formTarefa(id, opts = {}) {
 
     q('.modal').innerHTML = `
       <h2>${tituloJanela}</h2>
-      <div class="seg four cat-seg" id="segCat">${Object.entries(CATS).map(([k, n]) => `<button type="button" data-v="${k}" class="${f.cat === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+      ${(() => { const cs = { ...catsDoEspaco() }; if (!cs[f.cat]) cs[f.cat] = CATS[f.cat];   // item antigo continua editável
+        const n = Object.keys(cs).length;
+        return `<div class="seg ${n === 4 ? 'four' : n === 3 ? 'three' : 'two'} cat-seg" id="segCat">${Object.entries(cs).map(([k, nm]) => `<button type="button" data-v="${k}" class="${f.cat === k ? 'on' : ''}">${nm}</button>`).join('')}</div>`; })()}
       <div class="field"><label>Título</label><input class="input" id="fTitulo" value="${esc(f.titulo)}" maxlength="160"></div>
       <div class="field"><label>Detalhes</label><textarea class="input" id="fDesc">${esc(f.descricao)}</textarea></div>
       ${comHora ? `<div class="field"><label>Horário${f.cat === 'reuniao' ? ' (opcional)' : ''}</label><input class="input" type="time" id="fHora" value="${esc(f.horario)}" style="max-width:160px"></div>` : ''}
