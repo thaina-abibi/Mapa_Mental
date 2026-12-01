@@ -388,6 +388,7 @@
   .mb-row .icon-btn{width:30px;height:30px}
   .mb-row .icon-btn svg{width:15px;height:15px}
   .mb-row .icon-btn:disabled{opacity:.25;cursor:default}
+  .mb-sep{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:14px 6px 4px;border-top:1px solid var(--line);margin-top:4px}
   .mb-foot{display:flex;justify-content:flex-end;padding:12px 6px 4px}
   .map-prev-wrap{width:300px;border-radius:14px;overflow:hidden;border:1px solid #3a4a6b;box-shadow:0 18px 40px rgba(0,0,0,.4);background:#11121B}
   #mapPrev{width:100%;display:block}
@@ -2049,6 +2050,9 @@ function cfgPip() {
   let c = lsGet('mapaMental.pipCfg');
   if (!c || !Array.isArray(c.blocos)) c = { blocos: [{ id: 'timer', on: true }, { id: 'agenda', on: true }, { id: 'tarefas', on: true }, { id: 'resumo', on: false }, { id: 'reunioes', on: false }, { id: 'demandas', on: false }], qtd: 5 };
   Object.keys(BLOCOS).forEach(id => { if (!c.blocos.find(b => b.id === id)) c.blocos.push({ id, on: false }); });
+  if (c.interativo === undefined) c.interativo = true;      // marcar como feito na janela
+  if (c.ocultarFeitas === undefined) c.ocultarFeitas = false; // some quando for feito
+  if (c.adicionar === undefined) c.adicionar = false;         // adicionar tarefa pela janela
   return c;
 }
 S.pipCfg = cfgPip();
@@ -2115,7 +2119,7 @@ function desenharPip(ctx) {
     }
     if (b.id === 'agenda' || b.id === 'reunioes') {
       y = cvLabel(ctx, b.id === 'agenda' ? 'Agenda de hoje' : 'Reuniões de hoje', y);
-      const lista = itens.filter(i => (b.id === 'agenda' ? (i.t.horario || i.t.reuniao) : i.t.reuniao) && i.status !== 'dispensada').sort(cmpHora);
+      const lista = itens.filter(i => (b.id === 'agenda' ? (i.t.horario || i.t.reuniao) : i.t.reuniao) && i.status !== 'dispensada' && !(S.pipCfg.ocultarFeitas && i.status === 'feito')).sort(cmpHora);
       const prox = lista.find(i => i.status !== 'feito' && i.t.horario && i.t.horario > nowHM);
       let linha = false;
       if (!lista.length) y = cvVazio(ctx, y);
@@ -2155,7 +2159,7 @@ function desenharPip(ctx) {
     }
     if (b.id === 'demandas') {
       y = cvLabel(ctx, 'Demandas em andamento', y);
-      const lista = itens.filter(i => i.t.tipo === 'complexa' && (i.status === 'pendente' || i.status === 'parcial'))
+      const lista = itens.filter(i => i.t.tipo === 'complexa' && (i.status === 'pendente' || (i.status === 'parcial' && !S.pipCfg.ocultarFeitas)))
         .sort((a, b) => (prioNum(b.t) ?? -1) - (prioNum(a.t) ?? -1));
       if (!lista.length) y = cvVazio(ctx, y);
       for (const it of lista) {
@@ -2187,12 +2191,27 @@ function desenharCanvas() {
   const prev = document.getElementById('mapPrev');
   if (prev) { if (prev.width !== cv.width || prev.height !== cv.height) { prev.width = cv.width; prev.height = cv.height; } prev.getContext('2d').drawImage(cv, 0, 0); }
 }
-function pipAberta() { return !!(document.pictureInPictureElement && document.pictureInPictureElement === S.pipVideo) || !!(S.pipWin && !S.pipWin.closed); }
+function pipVideoAberta() { return !!(document.pictureInPictureElement && document.pictureInPictureElement === S.pipVideo) || !!(S.pipWin && !S.pipWin.closed); }
+function pipDocAberta() { return !!(S.pipDoc && !S.pipDoc.closed); }
+function pipAberta() { return pipVideoAberta() || pipDocAberta(); }
+// Com "marcar como feito" ou "adicionar", a janela precisa aceitar cliques (aí o navegador mostra a barra em cima)
+const pipInterativa = () => !!(S.pipCfg.interativo || S.pipCfg.adicionar);
 
 async function abrirFlutuante() {
   try { document.fonts && document.fonts.load('700 30px "Space Grotesk"'); } catch {}
   desenharCanvas();
-  if (pipAberta()) return;
+  const querDoc = pipInterativa();
+  if (querDoc && pipDocAberta()) { renderDocPip(); try { S.pipDoc.focus(); } catch {} return; }
+  if (!querDoc && pipVideoAberta()) return;
+  // troca de modo: fecha a janela do outro modo
+  if (querDoc && pipVideoAberta()) {
+    try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); } catch {}
+    if (S.pipWin && !S.pipWin.closed) S.pipWin.close();
+    pararVideo();
+  }
+  if (!querDoc && pipDocAberta()) { S.pipDoc.close(); S.pipDoc = null; }
+  if (querDoc) return abrirDocPip();
+
   const suportaVideoPip = document.pictureInPictureEnabled && 'requestPictureInPicture' in HTMLVideoElement.prototype && 'captureStream' in HTMLCanvasElement.prototype;
   if (suportaVideoPip) {
     let v = S.pipVideo;
@@ -2201,7 +2220,7 @@ async function abrirFlutuante() {
       v.muted = true; v.playsInline = true; v.autoplay = true;
       v.style.cssText = 'position:fixed;left:-9999px;top:0;width:4px;height:4px;opacity:0;pointer-events:none';
       document.body.appendChild(v);
-      v.addEventListener('leavepictureinpicture', pararFlutuante);
+      v.addEventListener('leavepictureinpicture', pararVideo);
       S.pipVideo = v;
     }
     if (!S.pipStream) { S.pipStream = S.pipCanvas.captureStream(); v.srcObject = S.pipStream; }
@@ -2211,7 +2230,7 @@ async function abrirFlutuante() {
       await v.play();
       await v.requestPictureInPicture();
       if (S.view === 'mapa') render();
-    } catch (e) { pararFlutuante(); toast('Não foi possível abrir a janela flutuante'); }
+    } catch (e) { pararVideo(); toast('Não foi possível abrir a janela flutuante'); }
     return;
   }
   // alternativa: janela comum
@@ -2220,33 +2239,197 @@ async function abrirFlutuante() {
   pw.document.head.innerHTML = '<meta charset="UTF-8"><title>Mapa Mental</title><style>html,body{margin:0;background:#11121B}canvas{width:100%;display:block}</style>';
   pw.document.body.innerHTML = '<canvas id="cv"></canvas>';
   S.pipWin = pw;
-  pw.addEventListener('pagehide', pararFlutuante);
+  pw.addEventListener('pagehide', pararVideo);
   iniciarTicker(); desenharCanvas();
   if (S.view === 'mapa') render();
 }
+
+/* ---- janela interativa (marcar como feito / adicionar) ---- */
+const PIPH_FONTES = '<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@600;700&family=DM+Sans:wght@400;500;600&display=swap" rel="stylesheet">';
+const PIPH_CSS = `
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{background:#11121B;color-scheme:dark}
+  body{color:#E9EBF3;font-family:'DM Sans',system-ui,sans-serif;font-size:14px;padding:12px 12px 0;min-height:100vh;display:flex;flex-direction:column}
+  #cont{flex:1}
+  button,input,select{font-family:inherit;font-size:14px}
+  .res{margin-bottom:12px}
+  .res-t{display:flex;justify-content:space-between;gap:8px;font-size:13px;color:#B9D6E4}
+  .res-t b{color:#fff;font-weight:600}
+  .res .bar{height:5px;background:#2D2E47;border-radius:9px;overflow:hidden;margin-top:7px}
+  .res .bar i{display:block;height:100%;background:#6FA3BE}
+  .timer{background:linear-gradient(135deg,#3E7996,#2D2E47);border:1px solid #4f8aa6;border-radius:14px;padding:12px 14px;margin-bottom:12px}
+  .timer .l{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#B9D6E4}
+  .timer .v{font-family:'Space Grotesk',sans-serif;font-size:30px;font-weight:700;color:#fff;line-height:1.15;font-variant-numeric:tabular-nums}
+  .timer .s{font-size:13px;color:#D6E7EF;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .lbl{font-size:10.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:#9496B0;margin:2px 0 8px}
+  .vz{color:#9496B0;font-size:13px;padding:0 0 12px}
+  .row{position:relative;display:flex;gap:10px;align-items:center;padding:8px 10px 8px 12px;border-radius:10px;margin-bottom:6px;background:#1A1B29;border:1px solid #2d3150;overflow:hidden;transition:opacity .25s}
+  .row::before{content:"";position:absolute;left:0;top:0;bottom:0;width:3px;background:var(--pc,transparent)}
+  .row.next{background:linear-gradient(135deg,rgba(62,121,150,.4),#1A1B29);border-color:#6FA3BE}
+  .row.top{background:linear-gradient(135deg,rgba(62,121,150,.3),#1A1B29);border-color:#4f8aa6;padding-top:11px;padding-bottom:11px}
+  .row.feito{opacity:.45}.row.feito .tt{text-decoration:line-through}
+  .hr{font-family:'Space Grotesk',sans-serif;font-weight:700;color:#B9D6E4;font-size:14px;min-width:44px}
+  .tt{flex:1;min-width:0;font-weight:600;color:#fff;line-height:1.3;word-break:break-word}
+  .tt small{display:block;font-weight:500;color:#9496B0;font-size:11.5px}
+  .pn{font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:12px}
+  .ok{flex:none;width:24px;height:24px;border-radius:50%;border:2px solid #6FA3BE;background:transparent;display:grid;place-items:center;color:#fff;font-size:13px;cursor:pointer}
+  .ok:hover{background:rgba(62,121,150,.35)}
+  .ok.on{background:#3E7996;border-color:#3E7996}
+  .now{display:flex;align-items:center;gap:6px;color:#B9D6E4;font-size:11px;font-weight:700;margin:4px 0 8px}
+  .now::after{content:"";flex:1;height:1.5px;background:#6FA3BE}
+  .gap{height:6px}
+  .add{position:sticky;bottom:0;display:flex;gap:6px;padding:10px 0 12px;background:#11121B;border-top:1px solid #2d3150;margin-top:6px}
+  .add input,.add select{background:#1A1B29;border:1px solid #383A58;color:#fff;border-radius:9px;padding:9px 10px;outline:none;min-width:0}
+  .add input:focus,.add select:focus{border-color:#6FA3BE}
+  .add #addT{flex:1}
+  .add #addH{width:92px}
+  .add #addP{width:64px}
+  .add button{flex:none;width:40px;border:none;border-radius:9px;background:#3E7996;color:#fff;font-size:22px;line-height:1;cursor:pointer}
+  .add button:hover{background:#6FA3BE}`;
+
+function pipDocHTML() {
+  const H = hoje(), a = new Date(), nowHM = `${pad(a.getHours())}:${pad(a.getMinutes())}`;
+  const itens = itensDoDia(H), c = S.pipCfg, oc = c.ocultarFeitas;
+  const chk = i => c.interativo && i.status !== 'decidir' ? `<button class="ok ${i.status === 'feito' ? 'on' : ''}" data-ok="${i.id}" title="${i.status === 'feito' ? 'Desfazer' : 'Concluir'}">${i.status === 'feito' ? '✓' : ''}</button>` : '';
+  let html = '';
+  for (const b of c.blocos.filter(b => b.on)) {
+    if (b.id === 'resumo') {
+      const r = resumoDia(H), pct = r.total ? Math.round(r.feitos / r.total * 100) : 0;
+      const dtxt = parseD(H).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' });
+      html += `<div class="res"><div class="res-t"><b>${dtxt[0].toUpperCase() + dtxt.slice(1)}</b><span>${r.feitos}/${r.total}</span></div><div class="bar"><i style="width:${pct}%"></i></div></div>`;
+    }
+    if (b.id === 'timer') {
+      const px = proximoHorario();
+      html += px
+        ? `<div class="timer"><div class="l">${px.it.t.reuniao ? 'Próxima reunião' : 'Próxima agenda'}</div><div class="v" data-alvo="${px.ts}">${fmtTimer(px.ts - Date.now())}</div>
+           <div class="s">${esc(px.it.t.titulo)}${px.D === H ? '' : px.D === addDays(H, 1) ? ' · amanhã' : ' · ' + parseD(px.D).toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: '2-digit' })}</div></div>`
+        : `<div class="timer"><div class="l">Próxima agenda</div><div class="v">—</div></div>`;
+    }
+    if (b.id === 'agenda' || b.id === 'reunioes') {
+      html += `<div class="lbl">${b.id === 'agenda' ? 'Agenda de hoje' : 'Reuniões de hoje'}</div>`;
+      const lista = itens.filter(i => (b.id === 'agenda' ? (i.t.horario || i.t.reuniao) : i.t.reuniao) && i.status !== 'dispensada' && !(oc && i.status === 'feito')).sort(cmpHora);
+      const prox = lista.find(i => i.status !== 'feito' && i.t.horario && i.t.horario > nowHM);
+      let linha = false;
+      for (const i of lista) {
+        if (b.id === 'agenda' && !linha && i.t.horario && i.t.horario > nowHM) { html += `<div class="now">agora</div>`; linha = true; }
+        html += `<div class="row ${i.status === 'feito' ? 'feito' : ''} ${i === prox ? 'next' : ''}"><span class="hr">${esc(i.t.horario || '—')}</span><span class="tt">${esc(i.t.titulo)}</span>${chk(i)}</div>`;
+      }
+      if (b.id === 'agenda' && !linha && lista.some(i => i.t.horario)) html += `<div class="now">agora</div>`;
+      if (!lista.length) html += `<div class="vz">—</div>`;
+      html += '<div class="gap"></div>';
+    }
+    if (b.id === 'tarefas') {
+      html += `<div class="lbl">Tarefas por prioridade</div>`;
+      const lista = itens.filter(i => !i.t.horario && !i.t.reuniao && i.status === 'pendente')
+        .sort((x, y) => (prioNum(y.t) ?? -1) - (prioNum(x.t) ?? -1)).slice(0, c.qtd || 5);
+      lista.forEach((i, k) => {
+        const n = prioNum(i.t);
+        html += `<div class="row ${k === 0 ? 'top' : ''}" style="--pc:${corPrio(n)}">${chk(i)}
+          <span class="tt">${esc(i.t.titulo)}${i.t.tipo === 'complexa' ? `<small>${progressoDe(i.t, H)}% · dia ${i.diaN}</small>` : ''}</span>
+          ${gaugeSVG(n, k === 0 ? 32 : 26)}<span class="pn" style="color:${corPrio(n)}">${n}</span></div>`;
+      });
+      if (!lista.length) html += `<div class="vz">—</div>`;
+      html += '<div class="gap"></div>';
+    }
+    if (b.id === 'demandas') {
+      html += `<div class="lbl">Demandas em andamento</div>`;
+      const lista = itens.filter(i => i.t.tipo === 'complexa' && (i.status === 'pendente' || (i.status === 'parcial' && !oc)))
+        .sort((x, y) => (prioNum(y.t) ?? -1) - (prioNum(x.t) ?? -1));
+      for (const i of lista) html += `<div class="row" style="--pc:${corPrio(prioNum(i.t) ?? 0)}">${chk(i)}<span class="tt">${esc(i.t.titulo)}<small>${progressoDe(i.t, H)}% · dia ${i.diaN}${i.status === 'parcial' ? ' · hoje feito' : ''}</small></span></div>`;
+      if (!lista.length) html += `<div class="vz">—</div>`;
+      html += '<div class="gap"></div>';
+    }
+  }
+  return html;
+}
+function renderDocPip() {
+  const pw = S.pipDoc; if (!pw || pw.closed) return;
+  const d = pw.document, cont = d.getElementById('cont'); if (!cont) return;
+  cont.innerHTML = pipDocHTML();
+  let form = d.getElementById('add');
+  if (S.pipCfg.adicionar && !form) {
+    form = d.createElement('form'); form.id = 'add'; form.className = 'add'; form.autocomplete = 'off';
+    form.innerHTML = `<input id="addT" placeholder="Nova tarefa" maxlength="160"><input id="addH" type="time" title="Horário">
+      <select id="addP" title="Prioridade">${[100, 90, 75, 50, 25, 0].map(n => `<option ${n === 50 ? 'selected' : ''}>${n}</option>`).join('')}</select><button title="Adicionar">+</button>`;
+    d.body.appendChild(form);
+    form.onsubmit = e => {
+      e.preventDefault();
+      const t = d.getElementById('addT').value.trim(); if (!t) return d.getElementById('addT').focus();
+      adicionarDoFlutuante(t, d.getElementById('addH').value, +d.getElementById('addP').value);
+      d.getElementById('addT').value = ''; d.getElementById('addH').value = ''; d.getElementById('addT').focus();
+    };
+  } else if (!S.pipCfg.adicionar && form) form.remove();
+}
+async function abrirDocPip() {
+  let pw = null;
+  if ('documentPictureInPicture' in window) {
+    try { pw = await documentPictureInPicture.requestWindow({ width: PIP_W, height: 560 }); } catch {}
+  }
+  if (!pw) {
+    pw = window.open('', 'mapaMentalJanela', `width=${PIP_W},height=600`);
+    if (!pw) return toast('O navegador bloqueou a janela. Libere pop-ups para este site.');
+  }
+  S.pipDoc = pw;
+  pw.document.head.innerHTML = `<meta charset="UTF-8"><title>Mapa Mental</title>${PIPH_FONTES}<style>${PIPH_CSS}</style>`;
+  pw.document.body.innerHTML = '<div id="cont"></div>';
+  pw.document.addEventListener('click', e => { const ok = e.target.closest('[data-ok]'); if (ok) concluirDoFlutuante(ok.dataset.ok); });
+  pw.addEventListener('pagehide', () => { S.pipDoc = null; pararTickerSeLivre(); if (S.view === 'mapa') render(); });
+  if (!S.registros[hoje()]) { try { await carregarRegistros(hoje()); } catch {} }
+  iniciarTicker(); renderDocPip();
+  if (S.view === 'mapa') render();
+}
+// Conclui (ou desfaz) pela janela; reunião abre a pauta no app
+async function concluirDoFlutuante(id) {
+  if (!S.tarefas[id]) return;
+  if (S.dia !== hoje()) await irParaDia(hoje());
+  if (S.tarefas[id].reuniao && !estaFeito(id, hoje())) { try { window.focus(); } catch {} }
+  alternarFeito(id);
+}
+// Adiciona pela janela: com horário vira Agenda de hoje; sem horário, Tarefa de hoje com a prioridade escolhida
+function adicionarDoFlutuante(titulo, hora, prio) {
+  const nid = novoId('t_');
+  const nova = hora
+    ? { titulo, tipo: 'unica', data: hoje(), horario: hora, ativa: true, criadaEm: Date.now() }
+    : { titulo, tipo: 'unica', data: hoje(), prioridade: arred5(prio), ativa: true, criadaEm: Date.now() };
+  S.tarefas[nid] = nova; render();
+  salvar(() => api(`tarefas/${nid}`, 'PUT', nova));
+}
+function tickDoc() {
+  const pw = S.pipDoc; if (!pw || pw.closed) return;
+  let zerou = false;
+  pw.document.querySelectorAll('[data-alvo]').forEach(el => { const ms = +el.dataset.alvo - Date.now(); el.textContent = fmtTimer(ms); if (ms <= 0) zerou = true; });
+  if (zerou) setTimeout(renderDocPip, 1500);
+}
+
 function iniciarTicker() {
   if (!S.pipWorker) {
     // timer num Worker para continuar contando com a aba em segundo plano
+    const tick = () => { if (pipVideoAberta()) desenharCanvas(); if (pipDocAberta()) tickDoc(); };
     try {
       S.pipWorker = new Worker(URL.createObjectURL(new Blob(['setInterval(()=>postMessage(0),1000)'], { type: 'text/javascript' })));
-      S.pipWorker.onmessage = () => { if (pipAberta()) desenharCanvas(); };
-    } catch { S.pipTickId = setInterval(() => { if (pipAberta()) desenharCanvas(); }, 1000); }
+      S.pipWorker.onmessage = tick;
+    } catch { S.pipTickId = setInterval(tick, 1000); }
   }
   clearInterval(S.pipSync);
   S.pipSync = setInterval(async () => { try { await Promise.all([carregarTarefas(), carregarRegistros(hoje())]); render(); } catch {} }, 120000);
 }
-function pararFlutuante() {
+function pararTickerSeLivre() {
+  if (pipAberta()) return;
   if (S.pipWorker) { S.pipWorker.terminate(); S.pipWorker = null; }
   clearInterval(S.pipTickId); clearInterval(S.pipSync);
+}
+function pararVideo() {
   if (S.pipStream) { S.pipStream.getTracks().forEach(t => t.stop()); S.pipStream = null; if (S.pipVideo) S.pipVideo.srcObject = null; }
   S.pipWin = null;
+  pararTickerSeLivre();
   if (S.view === 'mapa') render();
 }
-function atualizarFlutuante() { if (pipAberta()) desenharCanvas(); }
+function atualizarFlutuante() { if (pipVideoAberta()) desenharCanvas(); if (pipDocAberta()) renderDocPip(); }
 
 /* ---------- ABA MAPA: montar a janela ---------- */
 function renderMapa() {
   const c = S.pipCfg, aberta = pipAberta();
+  const OPC = [['interativo', 'Marcar como feito na janela'], ['ocultarFeitas', 'Sumir quando for feito'], ['adicionar', 'Adicionar tarefa pela janela']];
   $('#main').innerHTML = `
     <div class="daybar"><h2 class="day-title">Mapa</h2></div>
     <div class="map-wrap">
@@ -2258,12 +2441,15 @@ function renderMapa() {
           <button class="icon-btn" data-up="${i}" ${i === 0 ? 'disabled' : ''}>${ICON.up}</button>
           <button class="icon-btn" data-dn="${i}" ${i === c.blocos.length - 1 ? 'disabled' : ''}>${ICON.down}</button>
         </div>`).join('')}
-        <div class="mb-foot"><button class="btn btn-primary" id="mbOk">${ICON.pip.replace('<svg', '<svg width="16" height="16"')} ${aberta ? 'Aberta' : 'OK, abrir'}</button></div>
+        <div class="mb-sep">Opções</div>
+        ${OPC.map(([k, n]) => `<div class="mb-row ${c[k] ? 'on' : ''}"><button class="switch ${c[k] ? 'on' : ''}" data-op="${k}"></button><span class="mb-n">${n}</span></div>`).join('')}
+        <div class="mb-foot"><button class="btn btn-primary" id="mbOk">${ICON.pip.replace('<svg', '<svg width="16" height="16"')} ${aberta ? 'Atualizar janela' : 'OK, abrir'}</button></div>
       </section>
       <div class="map-prev-wrap"><canvas id="mapPrev"></canvas></div>
     </div>`;
   const salvarCfg = () => { lsSet('mapaMental.pipCfg', S.pipCfg); render(); };
   document.querySelectorAll('[data-tg]').forEach(b => b.onclick = () => { const x = c.blocos[+b.dataset.tg]; x.on = !x.on; salvarCfg(); });
+  document.querySelectorAll('[data-op]').forEach(b => b.onclick = () => { c[b.dataset.op] = !c[b.dataset.op]; salvarCfg(); });
   document.querySelectorAll('[data-up]').forEach(b => b.onclick = () => { const i = +b.dataset.up; [c.blocos[i - 1], c.blocos[i]] = [c.blocos[i], c.blocos[i - 1]]; salvarCfg(); });
   document.querySelectorAll('[data-dn]').forEach(b => b.onclick = () => { const i = +b.dataset.dn; [c.blocos[i + 1], c.blocos[i]] = [c.blocos[i], c.blocos[i + 1]]; salvarCfg(); });
   if ($('#mbQtd')) $('#mbQtd').onchange = e => { c.qtd = +e.target.value; salvarCfg(); };
