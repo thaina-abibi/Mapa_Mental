@@ -593,6 +593,88 @@
   .sa-c{font-size:11.5px;color:var(--muted)}
   .sa-vz{color:var(--muted);font-size:13px}
   @media (max-width:820px){ .comp-grid{grid-template-columns:1fr} .comp-sel{width:140px} }
+
+  /* ---------- CELULAR ---------- */
+  @media (max-width:760px){
+    main{padding:16px 12px 110px}
+    .daybar{flex-wrap:wrap;gap:8px;margin-bottom:14px}
+    .day-title{font-size:21px}
+    .day-title small{font-size:12.5px}
+    .daybar > .btn{margin-left:0!important;width:100%}
+    /* menu: fundo escurecido */
+    .layout.aberto::after{content:"";position:fixed;inset:60px 0 0 0;background:rgba(5,6,10,.55);z-index:35}
+    /* Diário: uma coluna */
+    .dash, .dash.two{grid-template-columns:minmax(0,1fr)!important;gap:12px}
+    .dash .panel{padding:12px 10px 8px}
+    .panel .task{padding:10px 10px 10px 13px;gap:10px}
+    .panel .task .t-title{font-size:14.5px}
+    .t-actions .mini{flex:1 1 auto;text-align:center}
+    .kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .kpi{padding:12px 13px}
+    .kpi-v{font-size:25px}
+    .kpi-prog{grid-column:1/-1}
+    .done-row{flex-wrap:wrap}
+    .done-row .dr-t{flex:1 1 60%}
+    /* Início */
+    .calbox{padding:12px 10px 12px}
+    .calbox-head{gap:8px}
+    .calbox-title{font-size:17px;flex:1 1 auto}
+    .seg-inline button{padding:6px 10px}
+    .mgrid{gap:4px}
+    .mcell{min-height:56px;padding:5px 4px;border-radius:8px}
+    .mcell-top{gap:2px}
+    .mcell-top .n{font-size:13px}
+    .cts{margin-left:0;flex-direction:column;gap:1px}
+    .ct{font-size:10px}
+    .ygrid{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+    .ymonth-name{font-size:13px}
+    .ycell{font-size:9.5px;border-radius:4px}
+    /* janelas viram painel de baixo para cima */
+    .win, .win.max{left:0!important;right:0!important;top:auto!important;bottom:0!important;width:100vw!important;min-width:0;height:auto!important;max-height:92vh;border-radius:18px 18px 0 0;resize:none;animation:subir .2s ease}
+    .win-bar{cursor:default;padding:10px 8px 10px 16px}
+    .win-btns [data-a=max]{display:none}
+    .win .modal{padding:16px 16px 0}
+    .win .modal-foot{position:sticky;bottom:0;background:var(--surface);margin:14px -16px 0;padding:12px 16px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);flex-wrap:wrap;gap:8px;z-index:2}
+    .win .modal-foot .btn{flex:1 1 auto;padding:11px 12px;font-size:14px;margin:0!important}
+    .win .modal-foot > span{display:none}
+    .seg.four{grid-template-columns:repeat(2,1fr)}
+    .cat-btn{padding:20px 8px}
+    #dock{bottom:12px}
+    /* listas */
+    .user-row{flex-wrap:wrap;gap:10px}
+    .user-row .t-body{flex:1 1 calc(100% - 50px);min-width:0}
+    .user-row .t-desc{word-break:break-all}
+    .user-row .mini{flex:1 1 auto;text-align:center}
+    .comp-row{flex-wrap:wrap}
+    .comp-row .t-body{flex:1 1 calc(100% - 50px)}
+    .comp-sel{width:100%!important}
+    .map-build{min-width:0;max-width:none}
+    .map-prev-wrap{width:100%}
+    .trava-box{padding:18px}
+    .trava-row{flex-wrap:wrap}
+    .trava-t{flex:1 1 calc(100% - 70px)}
+    .trava-row .btn{flex:1 1 auto}
+    .pop-row .t-meta{gap:4px}
+    .fab{width:56px;height:56px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom))}
+  }
+  @keyframes subir{from{transform:translateY(30px);opacity:0}to{transform:none;opacity:1}}
+
+  /* ---------- TRABALHO | PESSOAL ---------- */
+  .espaco{margin-left:auto;display:flex;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:3px}
+  .espaco button{display:flex;align-items:center;gap:6px;padding:7px 14px;border-radius:9px;font-weight:600;font-size:13.5px;color:var(--muted)}
+  .espaco button.on{background:var(--azul);color:#fff}
+  body.pessoal .espaco button.on{background:var(--azul-palido);color:var(--preto)}
+  body.pessoal .topbar{border-bottom:2px solid var(--azul-palido)}
+  body.pessoal .topbar .brand small{color:var(--azul-palido);font-weight:700}
+  body.pessoal .topbar .brand-mark{background:var(--azul-palido)}
+  body.pessoal .topbar .brand-mark svg{stroke:var(--preto)}
+  body.pessoal .topbar .brand-mark svg *{stroke:var(--preto)}
+  @media (max-width:760px){
+    .topbar{gap:8px;padding:0 10px}
+    .topbar .brand h1{font-size:15px}
+    .espaco button{padding:7px 10px}
+    .espaco button span{display:none}
+  }
 </style>
 </head>
 <body>
@@ -611,7 +693,10 @@ const SESSAO_KEY = 'mapaMental.sessao';
    ========================================================= */
 async function api(path, method = 'GET', body, qs = '', cru = false) {
   // cada usuário (fora o administrador) tem as próprias tarefas em dados/<id>/
-  if (!cru && S.user && S.user.perfil !== 'admin' && /^(tarefas|registros|pautas)(\/|$)/.test(path)) path = `dados/${S.user.id}/${path}`;
+  if (!cru && S.user && /^(tarefas|registros|pautas)(\/|$)/.test(path)) {
+    if (S.espaco === 'pessoal') path = `pessoal/${path}`;
+    if (S.user.perfil !== 'admin') path = `dados/${S.user.id}/${path}`;
+  }
   const opts = { method, headers: { 'Content-Type': 'application/json' } };
   if (body !== undefined) opts.body = JSON.stringify(body);
   const r = await fetch(`${DB_URL}/${path}.json${qs}`, opts);
@@ -773,7 +858,8 @@ const S = {
   registros: {},          // registros[YYYY-MM-DD][tarefaId]
   pautas: {},             // pautas[tarefaId][YYYY-MM-DD] = {texto, em}
   dia: hoje(),
-  side: lsGet('mapaMental.side') ?? (innerWidth > 760),
+  espaco: lsGet('mapaMental.espaco') === 'pessoal' ? 'pessoal' : 'trabalho',
+  side: innerWidth > 760 ? (lsGet('mapaMental.side') ?? true) : false,
   view: 'inicio',          // sempre abre na Tela inicial
   calModo: lsGet('mapaMental.calModo') || 'mes',   // 'ano' | 'mes' | 'semana'
   calMin: lsGet('mapaMental.calMin') === true,
@@ -1459,19 +1545,35 @@ function abrirConta() {
 /* =========================================================
    RENDERIZAÇÃO
    ========================================================= */
+// Troca entre Trabalho e Pessoal: cada um tem as próprias tarefas, agenda e pautas
+function trocarEspaco(e) {
+  if (e === S.espaco) return;
+  S.espaco = e; lsSet('mapaMental.espaco', e);
+  S.tarefas = {}; S.registros = {}; S.pautas = {}; S.mesesCarregados = {};
+  S.dia = hoje(); S.calRef = hoje();
+  if (S.view === 'compartilhar' || S.view === 'usuarios') S.view = 'inicio';
+  document.querySelectorAll('.win').forEach(w => fecharModal(w));
+  iniciarApp();
+}
+
 function render() {
   const u = S.user;
+  document.body.classList.toggle('pessoal', S.espaco === 'pessoal');
   const nav = (v, ic, n) => `<button class="nav-item ${S.view === v ? 'active' : ''}" data-view="${v}" title="${n}">${ic}<span>${n}</span></button>`;
   $('#root').innerHTML = `
-    <header class="topbar"><button class="icon-btn hamb" id="hamb" title="Menu">${ICON.menu}</button>${brandHTML('Organizador de tarefas')}</header>
+    <header class="topbar"><button class="icon-btn hamb" id="hamb" title="Menu">${ICON.menu}</button>${brandHTML(S.espaco === 'pessoal' ? 'Pessoal' : 'Trabalho')}
+      <div class="espaco">
+        <button data-esp="trabalho" class="${S.espaco === 'trabalho' ? 'on' : ''}">${ICON.task.replace('<svg', '<svg width="15" height="15"')}<span>Trabalho</span></button>
+        <button data-esp="pessoal" class="${S.espaco === 'pessoal' ? 'on' : ''}">${ICON.home.replace('<svg', '<svg width="15" height="15"')}<span>Pessoal</span></button>
+      </div></header>
     <div class="layout ${S.side ? 'aberto' : ''}">
       <aside class="side">
         <nav class="side-nav">
           ${nav('inicio', ICON.home, 'Início')}
           ${nav('dia', ICON.pen, 'Diário')}
           ${nav('mapa', ICON.globe, 'Mapa')}
-          ${nav('compartilhar', ICON.share, 'Compartilhar')}
-          ${u.perfil === 'admin' ? nav('usuarios', ICON.users, 'Usuários') : ''}
+          ${S.espaco === 'trabalho' ? nav('compartilhar', ICON.share, 'Compartilhar') : ''}
+          ${S.espaco === 'trabalho' && u.perfil === 'admin' ? nav('usuarios', ICON.users, 'Usuários') : ''}
         </nav>
         <div class="side-foot">
           <div class="side-user">${avatarHTML(u)}
@@ -1492,12 +1594,16 @@ function render() {
     if (innerWidth <= 760) { S.side = false; lsSet('mapaMental.side', false); }
     render();
   });
+  document.querySelector('.layout').addEventListener('click', e => {
+    if (innerWidth <= 760 && S.side && e.target === e.currentTarget) { S.side = false; lsSet('mapaMental.side', false); e.currentTarget.classList.remove('aberto'); }
+  });
+  document.querySelectorAll('[data-esp]').forEach(b => b.onclick = () => trocarEspaco(b.dataset.esp));
   $('#hamb').onclick = () => { S.side = !S.side; lsSet('mapaMental.side', S.side); document.querySelector('.layout').classList.toggle('aberto', S.side); };
   if (S.view === 'inicio') renderInicio();
   else if (S.view === 'dia') renderDia();
   else if (S.view === 'mapa') renderMapa();
-  else if (S.view === 'usuarios' && u.perfil === 'admin') renderUsuarios();
-  else if (S.view === 'compartilhar') renderCompartilhar();
+  else if (S.view === 'usuarios' && u.perfil === 'admin' && S.espaco === 'trabalho') renderUsuarios();
+  else if (S.view === 'compartilhar' && S.espaco === 'trabalho') renderCompartilhar();
   else { S.view = 'inicio'; renderInicio(); }
   atualizarFlutuante();
   atualizarTrava();
