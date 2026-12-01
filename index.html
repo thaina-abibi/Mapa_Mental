@@ -679,6 +679,16 @@
     .espaco button{padding:7px 10px}
     .espaco button span{display:none}
   }
+
+  /* ---------- agenda do Pessoal dentro do Trabalho ---------- */
+  .task.task-pessoal{--pcolor:#E9CF7A;background:rgba(233,207,122,.12)!important;border-color:rgba(233,207,122,.5)!important}
+  .task.task-pessoal:hover{border-color:#F2DE9B!important;background:rgba(233,207,122,.18)!important}
+  .task-pessoal .hora{background:#F2DE9B;color:#2A2410}
+  .task-pessoal .check{border-color:#E9CF7A}
+  .task-pessoal .check:hover{background:rgba(233,207,122,.25)}
+  .task-pessoal .check.on{background:#E9CF7A;border-color:#E9CF7A}
+  .task-pessoal .check.on svg *{stroke:#2A2410}
+  .badge.pessoal{background:#F2DE9B;color:#2A2410}
 </style>
 </head>
 <body>
@@ -1676,6 +1686,35 @@ function listaAbertas(abertas) {
           <div class="sub-title">Sem horário · ${sem.length}</div>${sem.map(cardHTML).join('')}`;
 }
 
+// Card amarelo de agenda do Pessoal dentro da agenda do Trabalho
+function cardPessoalHTML(it, D) {
+  const feito = it.status === 'feito';
+  return `<div class="task task-pessoal ${feito ? 'done' : ''}">
+    <button class="check ${feito ? 'on' : ''}" title="${feito ? 'Desfazer' : 'Concluir'}" onclick="alternarPessoal('${it.id}','${D}')">${ICON.check}</button>
+    <div class="t-body">
+      <div class="t-title"><span class="hora">${esc(it.t.horario)}</span>${esc(it.t.titulo)}</div>
+      ${it.t.descricao ? `<div class="t-desc">${esc(it.t.descricao)}</div>` : ''}
+      <div class="t-meta"><span class="badge pessoal">${ICON.home.replace('<svg', '<svg width="12" height="12"')} Pessoal</span></div>
+    </div>
+  </div>`;
+}
+async function alternarPessoal(id, D) {
+  const pc = S.pessoalCtx; if (!pc || !pc.tarefas[id]) return;
+  const t = pc.tarefas[id], base = basePessoal(), reg = (pc.registros[D] = pc.registros[D] || {});
+  try {
+    if (t.tipo === 'unica') {
+      t.concluidaEm = t.concluidaEm ? null : D; render();
+      await api(base + `tarefas/${id}`, 'PATCH', { concluidaEm: t.concluidaEm }, '', true);
+    } else if (reg[id] && reg[id].feito) {
+      delete reg[id]; render();
+      await api(base + `registros/${D}/${id}`, 'DELETE', undefined, '', true);
+    } else {
+      reg[id] = { feito: true, em: Date.now(), ...(t.tipo === 'sugestiva' ? { decisao: 'sim' } : {}) }; render();
+      await api(base + `registros/${D}/${id}`, 'PUT', reg[id], '', true);
+    }
+  } catch (e) { toast(e.message); }
+}
+
 function renderDia() {
   const D = S.dia, H = hoje();
   const dt = parseD(D);
@@ -1698,6 +1737,15 @@ function renderDia() {
   const ehAgenda = i => i.t.horario || i.t.reuniao;
   const porPrio = (a, b) => (prioNum(b.t) ?? -1) - (prioNum(a.t) ?? -1) || (a.t.criadaEm || 0) - (b.t.criadaEm || 0);
   const agenda = itens.filter(i => ehAgenda(i) && i.status !== 'decidir' && i.status !== 'dispensada').sort(cmpHora);
+  // agendas do Pessoal marcadas para avisar no Trabalho (em amarelo)
+  const pc = S.espaco === 'trabalho' ? S.pessoalCtx : null;
+  if (pc && !pc.registros[D] && !S.pessoalCarregando) {
+    S.pessoalCarregando = true;
+    api(basePessoal() + `registros/${D}`, 'GET', undefined, '', true).then(r => { pc.registros[D] = r || {}; }).catch(() => { pc.registros[D] = {}; })
+      .finally(() => { S.pessoalCarregando = false; if (S.view === 'dia') render(); });
+  }
+  const agendaP = pc && pc.registros[D] ? itensDoDia(D, pc).filter(i => i.t.horario && i.status !== 'decidir' && i.status !== 'dispensada').map(i => ({ ...i, pessoal: true })) : [];
+  const agendaTodos = [...agenda, ...agendaP].sort(cmpHora);
   const decidirL = itens.filter(i => i.status === 'decidir').sort(porPrio);
   const tarefasAb = itens.filter(i => !ehAgenda(i) && i.status === 'pendente').sort(porPrio);
   const tarefasOk = itens.filter(i => !ehAgenda(i) && ['feito', 'parcial', 'dispensada'].includes(i.status)).sort(porPrio);
@@ -1706,11 +1754,11 @@ function renderDia() {
 
   // Agenda com a linha do "agora"
   let agendaHTML = '', linhaPosta = D !== H;
-  for (const it of agenda) {
+  for (const it of agendaTodos) {
     if (!linhaPosta && it.t.horario && it.t.horario > nowHM) { agendaHTML += `<div class="now-line"><span>agora · ${nowHM}</span></div>`; linhaPosta = true; }
-    agendaHTML += cardHTML(it);
+    agendaHTML += it.pessoal ? cardPessoalHTML(it, D) : cardHTML(it);
   }
-  if (!linhaPosta && agenda.some(i => i.t.horario)) agendaHTML += `<div class="now-line"><span>agora · ${nowHM}</span></div>`;
+  if (!linhaPosta && agendaTodos.some(i => i.t.horario)) agendaHTML += `<div class="now-line"><span>agora · ${nowHM}</span></div>`;
 
   const okHTML = tarefasOk.map(it => `<div class="done-row ${it.status}" data-edit="${it.id}">
       ${it.status === 'feito' ? `<button class="check on" onclick="alternarFeito('${it.id}')">${ICON.check}</button>`
@@ -1756,7 +1804,7 @@ function renderDia() {
 
     ${carregando ? `<div class="empty"><div class="spin"></div></div>` : `
     <div class="dash two">
-      ${painel('agenda', 'Agenda', agenda.length, agendaHTML)}
+      ${painel('agenda', 'Agenda', agenda.length + agendaP.length, agendaHTML)}
       ${painel('tarefas', 'Tarefas', decidirL.length + tarefasAb.length, tarefasHTML)}
     </div>`}`;
 
