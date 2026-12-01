@@ -699,6 +699,24 @@
   .est-t{flex:1;min-width:0;color:var(--branco);font-weight:600;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .est-c{font-size:12px;color:var(--muted);white-space:nowrap}
   @media (max-width:760px){ .est-row{flex-wrap:wrap} .est-c{flex-basis:100%;padding-left:52px} }
+
+  /* ---------- ESTUDOS: painel ---------- */
+  .est-kpis{grid-template-columns:repeat(3,minmax(0,1fr)) 1.6fr}
+  .est-kpis .kpi:nth-child(4){background:linear-gradient(135deg,rgba(242,222,155,.22),#3A3424)}
+  .sem-bars{display:flex;gap:6px;align-items:flex-end;height:62px;margin:4px 0 2px}
+  .sem-d{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;height:100%}
+  .sem-b{flex:1;width:100%;max-width:26px;background:rgba(0,0,0,.28);border-radius:6px;display:flex;align-items:flex-end;overflow:hidden}
+  .sem-b i{display:block;width:100%;background:linear-gradient(180deg,#F8EDC4,#E9CF7A);border-radius:6px}
+  .sem-d span{font-size:10px;font-weight:700;color:var(--muted)}
+  .sem-d.hj span{color:var(--azul-palido)}
+  .sub-sep{font-size:11px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--muted);margin:16px 2px 4px;padding-top:12px;border-top:1px solid var(--line)}
+  .est-row .check.sm{width:20px;height:20px;flex:none}
+  .est-row .check.sm svg{width:12px;height:12px}
+  .est-row.feito .est-t{text-decoration:line-through;color:var(--muted)}
+  .est-row .check.half{border-color:var(--azul-palido);background:linear-gradient(90deg,var(--azul) 50%,transparent 50%)}
+  .est-todos{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+  @media (max-width:900px){ .est-kpis{grid-template-columns:repeat(3,minmax(0,1fr))} .est-kpis .kpi-sem{grid-column:1/-1} }
+  @media (max-width:760px){ .est-kpis{grid-template-columns:repeat(2,minmax(0,1fr))} .est-kpis .kpi:first-child{grid-column:1/-1} .est-todos{grid-template-columns:1fr} }
 </style>
 </head>
 <body>
@@ -2657,35 +2675,79 @@ function renderMapa() {
 }
 
 /* ---------- ABA ESTUDOS (Pessoal) ---------- */
+// conclui/desfaz um item num dia qualquer (usado nos próximos dias)
+async function alternarEm(id, D) {
+  if (!S.registros[D]) { try { await carregarRegistros(D); } catch {} }
+  const d0 = S.dia; S.dia = D; alternarFeito(id); S.dia = d0; render();
+}
 function renderEstudos() {
   const H = hoje();
   if (S.dia !== H) { irParaDia(H); return; }
-  const est = i => i.t.estudo;
+  // garante os registros dos últimos 7 dias e dos próximos 7 (para o painel)
+  const meses = [...new Set([-6, 0, 7].map(n => addDays(H, n).slice(0, 7)))].filter(m => !S.mesesCarregados[m]);
+  if (meses.length && !S.carregandoEst) {
+    S.carregandoEst = true;
+    Promise.all(meses.map(m => carregarMes(m).catch(() => { S.mesesCarregados[m] = true; }))).finally(() => { S.carregandoEst = false; if (S.view === 'estudos') render(); });
+  }
+  const est = i => i.t.estudo && i.status !== 'dispensada';
+  const feito = i => i.status === 'feito' || i.status === 'parcial';
   const porPrio = (a, b) => (prioNum(b.t) ?? -1) - (prioNum(a.t) ?? -1);
-  const hojeIt = itensDoDia(H).filter(i => est(i) && i.status !== 'dispensada');
+  const hojeIt = itensDoDia(H).filter(est);
   const ag = hojeIt.filter(i => i.t.horario).sort(cmpHora);
-  const tk = hojeIt.filter(i => !i.t.horario).sort((a, b) => (a.status === 'feito') - (b.status === 'feito') || porPrio(a, b));
-  const feitos = hojeIt.filter(i => i.status === 'feito' || i.status === 'parcial').length;
-  const prox = [1, 2, 3, 4, 5, 6, 7].map(n => {
-    const k = addDays(H, n), its = itensDoDia(k).filter(i => est(i) && i.status !== 'dispensada').sort(cmpHora);
-    return { k, its };
-  }).filter(d => d.its.length);
-  const todos = Object.entries(S.tarefas).filter(([, t]) => t.estudo && t.ativa !== false)
-    .sort((a, b) => (a[1].titulo || '').localeCompare(b[1].titulo || '', 'pt-BR'));
+  const tk = hojeIt.filter(i => !i.t.horario).sort((a, b) => feito(a) - feito(b) || porPrio(a, b));
+  const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+  const nF = hojeIt.filter(feito).length, agF = ag.filter(feito).length, tkF = tk.filter(feito).length;
+  // últimos 7 dias
+  const semana = [-6, -5, -4, -3, -2, -1, 0].map(n => {
+    const k = addDays(H, n), its = itensDoDia(k).filter(est);
+    return { k, total: its.length, feitos: its.filter(feito).length };
+  });
+  const semT = semana.reduce((a, d) => a + d.total, 0), semF = semana.reduce((a, d) => a + d.feitos, 0);
+  // próximos 7 dias, separados
+  const prox = [1, 2, 3, 4, 5, 6, 7].map(n => { const k = addDays(H, n); return { k, its: itensDoDia(k).filter(est) }; });
+  const proxDe = filtro => prox.map(d => ({ k: d.k, its: d.its.filter(filtro).sort(filtro === tem ? cmpHora : porPrio) })).filter(d => d.its.length);
+  function tem(i) { return !!i.t.horario; }
+  const semHora = i => !i.t.horario;
+  const linha = (i, k) => `<div class="est-row ${feito(i) ? 'feito' : ''}" data-edit="${i.id}" style="--pcolor:${corTarefa(i.t)}">
+      <button class="check sm ${i.status === 'feito' ? 'on' : i.status === 'parcial' ? 'half' : ''}" onclick="alternarEm('${i.id}','${k}')">${ICON.check}</button>
+      <span class="est-h">${i.t.horario ? esc(i.t.horario) : (prioNum(i.t) ?? '—')}</span><span class="est-t">${esc(i.t.titulo)}</span></div>`;
+  const blocoProx = lista => lista.map(d => `<div class="sub-title">${DIAS_NOME[parseD(d.k).getDay()]} · ${fmtCurta(d.k)}</div>${d.its.map(i => linha(i, d.k)).join('')}`).join('');
+  const proxAg = proxDe(tem), proxTk = proxDe(semHora);
+  const todos = Object.entries(S.tarefas).filter(([, t]) => t.estudo && t.ativa !== false).sort((a, b) => (a[1].titulo || '').localeCompare(b[1].titulo || '', 'pt-BR'));
   const freq = t => t.tipo === 'diaria' ? (t.dias.length === 7 ? 'Todos os dias' : t.dias.map(d => DIAS_NOME[d]).join(', '))
     : t.tipo === 'sugestiva' ? 'Sugestiva' : t.tipo === 'complexa' ? `Demanda · ${progressoDe(t, H)}%` : fmtCurta(t.data || H);
+  const linhaTodos = ([id, t]) => `<div class="est-row" data-edit="${id}" style="--pcolor:${corTarefa(t)}"><span class="est-h">${t.horario ? esc(t.horario) : (prioNum(t) ?? '—')}</span><span class="est-t">${esc(t.titulo)}</span><span class="est-c">${freq(t)}</span></div>`;
+  const todosAg = todos.filter(([, t]) => t.horario), todosTk = todos.filter(([, t]) => !t.horario);
+  const kpi = (l, a, b, extra = '') => `<div class="kpi"><span class="kpi-l">${l}</span><div class="kpi-v">${a}<small>/${b}</small></div>
+      <div class="progress-track"><div class="progress-fill" style="width:${pct(a, b)}%"></div></div><span class="kpi-s">${pct(a, b)}%${extra}</span></div>`;
+
   $('#main').innerHTML = `
-    <div class="daybar"><h2 class="day-title">Estudos<small>${hojeIt.length ? `${feitos} de ${hojeIt.length} hoje` : parseD(H).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</small></h2></div>
+    <div class="daybar"><h2 class="day-title">Estudos<small>${parseD(H).toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}</small></h2></div>
+    <div class="kpis est-kpis">
+      ${kpi('Concluído hoje', nF, hojeIt.length)}
+      ${kpi('Agenda hoje', agF, ag.length)}
+      ${kpi('Tarefas hoje', tkF, tk.length)}
+      <div class="kpi kpi-sem"><span class="kpi-l">Últimos 7 dias · ${pct(semF, semT)}%</span>
+        <div class="sem-bars">${semana.map(d => `<div class="sem-d ${d.k === H ? 'hj' : ''}" title="${fmtCurta(d.k)} · ${d.feitos}/${d.total}">
+            <div class="sem-b"><i style="height:${d.total ? Math.max(6, pct(d.feitos, d.total)) : 0}%"></i></div><span>${DIAS_CURTO[parseD(d.k).getDay()]}</span></div>`).join('')}</div>
+        <span class="kpi-s">${semF} de ${semT} concluídos</span></div>
+    </div>
     <div class="dash two">
-      <section class="panel agenda"><div class="panel-head"><h3>Hoje</h3><span class="count">${hojeIt.length}</span></div>
-        <div class="panel-body">${ag.map(cardHTML).join('') + tk.map(cardHTML).join('') || '<div class="panel-empty">—</div>'}</div></section>
-      <section class="panel tarefas"><div class="panel-head"><h3>Próximos dias</h3><span class="count">${prox.reduce((n, d) => n + d.its.length, 0)}</span></div>
-        <div class="panel-body">${prox.map(d => `<div class="sub-title">${DIAS_NOME[parseD(d.k).getDay()]} · ${fmtCurta(d.k)}</div>
-          ${d.its.map(i => `<div class="est-row" data-edit="${i.id}" style="--pcolor:${corTarefa(i.t)}"><span class="est-h">${i.t.horario ? esc(i.t.horario) : (prioNum(i.t) ?? '—')}</span><span class="est-t">${esc(i.t.titulo)}</span></div>`).join('')}`).join('') || '<div class="panel-empty">—</div>'}</div></section>
+      <section class="panel agenda"><div class="panel-head"><h3>Agenda</h3><span class="count">${agF}/${ag.length}</span></div>
+        <div class="panel-body">
+          <div class="sub-title">Hoje</div>${ag.map(cardHTML).join('') || '<div class="panel-empty">—</div>'}
+          ${proxAg.length ? `<div class="sub-sep">Próximos dias</div>${blocoProx(proxAg)}` : ''}
+        </div></section>
+      <section class="panel tarefas"><div class="panel-head"><h3>Tarefas</h3><span class="count">${tkF}/${tk.length}</span></div>
+        <div class="panel-body">
+          <div class="sub-title">Hoje</div>${tk.map(cardHTML).join('') || '<div class="panel-empty">—</div>'}
+          ${proxTk.length ? `<div class="sub-sep">Próximos dias</div>${blocoProx(proxTk)}` : ''}
+        </div></section>
       <section class="panel full"><div class="panel-head"><h3>Todos os estudos</h3><span class="count">${todos.length}</span></div>
-        <div class="panel-body">${todos.map(([id, t]) => `<div class="est-row" data-edit="${id}" style="--pcolor:${corTarefa(t)}">
-            <span class="est-h">${t.horario ? esc(t.horario) : (prioNum(t) ?? '—')}</span><span class="est-t">${esc(t.titulo)}</span>
-            <span class="est-c">${CATS[catDe(t)]} · ${freq(t)}</span></div>`).join('') || '<div class="panel-empty">—</div>'}</div></section>
+        <div class="panel-body est-todos">
+          <div><div class="sub-title">Agenda · ${todosAg.length}</div>${todosAg.map(linhaTodos).join('') || '<div class="panel-empty">—</div>'}</div>
+          <div><div class="sub-title">Tarefas · ${todosTk.length}</div>${todosTk.map(linhaTodos).join('') || '<div class="panel-empty">—</div>'}</div>
+        </div></section>
     </div>`;
 }
 
